@@ -55,7 +55,6 @@ dev = [
     "mkdocs>=1.6.0",
     "mkdocs-material>=9.6.0",
     "mkdocstrings[python]>=0.28.0",
-    "mkdocs-static-i18n",
     "coverage>=7.6.12",
     "playwright==1.50.0",
     "inline-snapshot>=0.20.7",
@@ -75,12 +74,6 @@ dev = [
     "grpcio>=1.60.0",
     "testcontainers==4.12.0", # pinned to 4.12.0 because 4.13.0 has a warning bug in wait_for_logs, see https://github.com/testcontainers/testcontainers-python/issues/874
 ]
-
-[tool.uv.workspace]
-members = ["agents"]
-
-[tool.uv.sources]
-agents = { workspace = true }
 
 [build-system]
 requires = ["hatchling"]

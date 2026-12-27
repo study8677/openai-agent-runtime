@@ -116,6 +116,16 @@ plugins:
                     - ref/models/openai_responses.md
                     - ref/mcp/server.md
                     - ref/mcp/util.md
+                - Runtime:
+                    - ref/runtime/engine.md
+                    - ref/runtime/config.md
+                    - ref/runtime/state.md
+                    - ref/runtime/events.md
+                    - ref/runtime/redaction.md
+                    - ref/runtime/stores/interface.md
+                    - ref/runtime/stores/file_system.md
+                    - ref/runtime/stores/checkpoint.md
+                    - ref/runtime/stores/fs_checkpoint.md
                 - Tracing:
                     - ref/tracing/index.md
                     - ref/tracing/create.md

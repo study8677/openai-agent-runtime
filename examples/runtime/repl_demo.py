@@ -1,157 +1,112 @@
+"""Interactive runtime demo with optional Rich output and local Chat Completions support."""
+
+from __future__ import annotations
+
 import asyncio
-import logging
 import os
-import sys
+from contextlib import nullcontext
+from datetime import datetime
 from pathlib import Path
 
-# Try to import rich for better UI
+from openai import AsyncOpenAI
+
+from agents import Agent, OpenAIChatCompletionsModel, RunConfig, function_tool
+from agents.runtime import AgentRuntime, RuntimeConfig, validate_run_id
+from agents.runtime.redaction import redact
+
 try:
     from rich.console import Console
     from rich.markdown import Markdown
     from rich.panel import Panel
-    from rich.status import Status
-    RICH_AVAILABLE = True
-    console = Console()
 except ImportError:
-    RICH_AVAILABLE = False
-    console = None
-
-from agents import Agent, function_tool
-from agents.runtime import AgentRuntime, RuntimeConfig, AgentPhase
-
-# Configure logging
-logging.basicConfig(
-    filename="runtime_repl.log", 
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-
-# Mock tool
-@function_tool
-def get_current_time() -> str:
-    """Get the current time."""
-    from datetime import datetime
-    return datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-def print_user(msg):
-    if RICH_AVAILABLE:
-        console.print(f"\n[bold blue]User:[/bold blue] {msg}")
-    else:
-        print(f"\nUser: {msg}")
-
-def print_agent(msg):
-    if RICH_AVAILABLE:
-        console.print(Panel(Markdown(msg), title="Agent", border_style="green"))
-    else:
-        print(f"\nAgent:\n{msg}\n")
-
-def print_info(msg):
-    if RICH_AVAILABLE:
-        console.print(f"[dim]{msg}[/dim]")
-    else:
-        print(f"[Info] {msg}")
-
-def print_error(msg):
-    if RICH_AVAILABLE:
-        console.print(f"[bold red]Error:[/bold red] {msg}")
-    else:
-        print(f"Error: {msg}")
+    console: Console | None = None
+else:
+    console = Console()
 
 LAST_RUN_FILE = Path(".last_run_id")
 
-async def main():
-    # Configuration via Env Vars
-    # Default to local Ollama if not set, for convenience? Or stick to OpenAI default?
-    # User asked for Ollama. Let's make it easy to switch.
-    
+
+@function_tool
+def get_current_time() -> str:
+    """Get the local time."""
+    return datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+def last_run_id() -> str | None:
+    try:
+        if LAST_RUN_FILE.is_symlink() or not LAST_RUN_FILE.is_file():
+            return None
+        with LAST_RUN_FILE.open(encoding="utf-8") as file:
+            return validate_run_id(file.read(130).strip())
+    except (OSError, ValueError):
+        return None
+
+
+async def main() -> None:
     base_url = os.getenv("OPENAI_BASE_URL")
     api_key = os.getenv("OPENAI_API_KEY")
-    model_name = os.getenv("MODEL", "gpt-4o") # Default to gpt-4o, user can change to 'llama3'
+    if not api_key and not base_url:
+        print("Set OPENAI_API_KEY or configure OPENAI_BASE_URL and MODEL for a local server.")
+        return
 
-    if not api_key:
-        if base_url:
-             # If using custom base_url (like Ollama), we might not need a real key.
-             # Set dummy key to pass SDK validation.
-             os.environ["OPENAI_API_KEY"] = "sk-ollama-dummy"
-             print_info("Using dummy API key for custom base_url.")
-        else:
-            print_error("OPENAI_API_KEY environment variable is not set!")
-            print_info("For OpenAI: export OPENAI_API_KEY=sk-...")
-            print_info("For Ollama: export OPENAI_BASE_URL=http://localhost:11434/v1 and run again (dummy key will be used)")
-            return
-
-    # 1. Config
-    config = RuntimeConfig(
-        persistence_dir=".runtime_repl_data",
-        log_format="both",
-        enable_mcp=False,
-        verbose=True
-    )
-    
+    model_name = os.getenv("MODEL", "gpt-4o")
+    config = RuntimeConfig(persistence_dir=".runtime_repl_data", strict_resume=False)
     runtime = AgentRuntime(config)
-    
-    agent = Agent(
-        name="demo_bot",
-        model=model_name,
-        instructions="You are a helpful AI assistant. Be concise.",
-        tools=[get_current_time]
-    )
+    current_id = last_run_id()
+    print(f"Model: {model_name} | Logs: {config.runs_dir} | Type 'exit' to quit.")
+    if current_id:
+        print(f"Resuming {current_id}")
 
-    # 2. Check for resume
-    resume_id = None
-    if LAST_RUN_FILE.exists():
-        resume_id = LAST_RUN_FILE.read_text().strip()
-        print_info(f"Found previous session: {resume_id}")
-        # Auto-resume or ask? Let's ask but default Y for demo speed
-        print_info(f"Resuming session {resume_id}...")
-    
-    current_run_id = resume_id
-
-    print_info(f">>> Agent Runtime REPL started.")
-    print_info(f"Model: {model_name}")
-    print_info(f"Base URL: {base_url or 'Default (OpenAI)'}")
-    print_info(f"Logs: {config.runs_dir}")
-    print_info("Type 'exit' to quit.")
-
-    while True:
-        try:
-            user_input = input("\n> ")
-            if user_input.lower() in ("exit", "quit"):
-                break
-            if not user_input.strip():
-                continue
-            
-            # Show spinner
-            if RICH_AVAILABLE:
-                status = console.status(f"[bold green]Run ID: {current_run_id or 'New'} | Processing...", spinner="dots")
-                status.start()
-            else:
-                print("Processing...")
-                
+    client = AsyncOpenAI(api_key=api_key or "ollama", base_url=base_url) if base_url else None
+    try:
+        agent = Agent(
+            name="demo_bot",
+            model=OpenAIChatCompletionsModel(model_name, client) if client else model_name,
+            instructions="You are a helpful AI assistant. Be concise.",
+            tools=[get_current_time],
+        )
+        run_config = RunConfig(tracing_disabled=bool(base_url))
+        while True:
             try:
-                state = await runtime.run(agent, user_input, resume_from=current_run_id)
-                current_run_id = state.run_id
-                
-                if RICH_AVAILABLE:
-                    status.stop()
-                
-                # Print result from state
-                if state.last_output:
-                    print_agent(state.last_output)
-                else:
-                    print_agent("(No output returned)")
+                message = (await asyncio.to_thread(input, "\n> ")).strip()
+            except EOFError:
+                return
+            if message.lower() in ("exit", "quit"):
+                return
+            if not message:
+                continue
+            try:
+                with console.status("Processing...") if console is not None else nullcontext():
+                    state = await runtime.run(
+                        agent, message, resume_from=current_id, run_config=run_config
+                    )
+            except Exception as exc:
+                print(f"Runtime error: {redact(str(exc))}")
+                continue
 
-                # Save run ID
-                LAST_RUN_FILE.write_text(current_run_id)
+            output = state.last_output or "(No output returned)"
+            if console is not None:
+                console.print(Panel(Markdown(output), title="Agent", border_style="green"))
+            else:
+                print(f"Agent: {output}")
+            current_id = state.run_id
+            try:
+                if not LAST_RUN_FILE.is_symlink():
+                    LAST_RUN_FILE.write_text(current_id, encoding="utf-8")
+            except OSError:
+                print(f"Could not remember run ID {current_id}.")
 
-            except Exception as e:
-                if RICH_AVAILABLE:
-                    status.stop()
-                print_error(f"Runtime Exception: {e}")
+    finally:
+        if client is not None:
+            await client.close()
 
-        except KeyboardInterrupt:
-            print("\nExiting...")
-            break
+
+def main_cli() -> None:
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        print("\nExiting...")
+
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    main_cli()

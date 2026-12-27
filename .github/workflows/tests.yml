@@ -30,6 +30,9 @@ jobs:
       - name: Install dependencies
         if: steps.changes.outputs.run == 'true'
         run: make sync
+      - name: Check lockfile
+        if: steps.changes.outputs.run == 'true'
+        run: UV_FROZEN=0 uv lock --check
       - name: Verify formatting
         if: steps.changes.outputs.run == 'true'
         run: make format-check
@@ -94,6 +97,9 @@ jobs:
       - name: Run tests with coverage
         if: steps.changes.outputs.run == 'true'
         run: make coverage
+      - name: Check runtime branch coverage
+        if: steps.changes.outputs.run == 'true' && matrix.python-version == '3.12'
+        run: make runtime-coverage
       - name: Skip tests
         if: steps.changes.outputs.run != 'true'
         run: echo "Skipping tests for non-code changes."
@@ -141,7 +147,7 @@ jobs:
       - name: Install dependencies
         if: steps.changes.outputs.run == 'true'
         run: make sync
-      - name: Run tests
+      - name: Run tests including the runtime on Python 3.9
         if: steps.changes.outputs.run == 'true'
         run: make old_version_tests
       - name: Skip old version tests

@@ -30,6 +30,11 @@ coverage:
 	uv run coverage xml -o coverage.xml
 	uv run coverage report -m --fail-under=85
 
+.PHONY: runtime-coverage
+runtime-coverage:
+	uv run coverage run --branch --source=src/agents/runtime -m pytest tests/runtime
+	uv run coverage report -m --fail-under=95
+
 .PHONY: snapshots-fix
 snapshots-fix: 
 	uv run pytest --inline-snapshot=fix 

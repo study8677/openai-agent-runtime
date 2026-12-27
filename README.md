@@ -22,9 +22,7 @@ To satisfy both machine replayability and human readability, we implemented a du
 - **Human Layer (`trace.md`)**: A real-time Markdown rendering of the execution trace. Read the agent's thought process and tool outputs like an article.
 
 ### 3. ⏯️ Checkpoint & Resume
-This is the core capability of the Runtime. The engine automatically saves a **Checkpoint (`state.json`)** after every key operation (like tool execution).
-- **Zero State Anxiety**: Even if the process crashes or is interrupted, the Agent's memory (Conversation History) and current state (Turn Index) are preserved.
-- **Hot Resume**: Simply use `resume_from="run_id"` to instantly restore the previous session state and continue execution.
+Pass `resume_from=state.run_id` to continue from the last checkpoint. The SDK saves completed turns, including tool results. An interrupted tool may have side effects that are absent from the checkpoint. Check those effects before retrying. A missing or invalid checkpoint raises `FileNotFoundError` unless you set `strict_resume=False` to start a new run.
 
 ### 4. 🔌 MCP & Local Model Support
 - **MCP Host**: Native integration with the Model Context Protocol, allowing direct mounting of standard MCP Servers (e.g., Filesystem, Google Drive).
@@ -36,7 +34,7 @@ This is the core capability of the Runtime. The engine automatically saves a **C
 
 ### Installation
 
-Ensure Python 3.10+ is installed:
+Use Python 3.9 or later for the runtime. MCP requires Python 3.10 or later.
 
 ```bash
 # Clone the repository
@@ -95,7 +93,7 @@ All runtime data is stored in `.runtime_repl_data/` (or your configured path) by
 
 ---
 
-## �️ Python API Usage
+## Python API Usage
 
 To integrate Agent Runtime into your own application:
 
@@ -137,6 +135,15 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+### Runtime settings
+
+- `run()` returns the state for that invocation. Concurrent callers should use this return value. `runtime.last_state` describes the most recent completion, including failures. Pass `context`, `run_config` or an SDK `session` as keyword arguments. A supplied session manages its own history, so reuse it across turns.
+- `await runtime.run_streamed(agent, message, on_event=handle_event)` calls your async handler for each SDK stream event and returns the final state. Set `timeout_seconds=None` to disable the default 300-second deadline.
+- `enable_persistence=False` skips runtime stores. Otherwise the default directory is `.runtime/runs`. Select `log_format="jsonl"`, `"markdown"` or `"both"`. Custom `event_store` and `checkpoint_store` implementations can be passed to `AgentRuntime`.
+- Saved events and checkpoints mask common credentials by default. Resumed history contains these replacements. Treat the files as sensitive even with redaction enabled. `redact_secrets=False` retains raw values. SDK tracing and external sessions have independent settings.
+- `load_project_context=True` includes a local UTF-8 `CLAUDE.md` as untrusted reference material. The runtime skips links and files larger than `max_project_context_bytes` (64 KiB by default).
+- Only configure trusted `mcp_servers` commands. Use `allowed_mcp_commands` to limit executable names or paths and `allowed_mcp_env` to pass additional environment variables. Set `strict_mcp=True` to fail on connection errors. Otherwise the runtime logs failures and uses connected servers.
 
 ## 📝 Roadmap & Contribution
 

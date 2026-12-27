@@ -22,9 +22,7 @@
 - **人类层 (`trace.md`)**: 实时渲染精美的 Markdown 追踪日志，像阅读文章一样查看 Agent 的思考过程、工具调用参数和最终结果。
 
 ### 3. ⏯️ 检查点与断点续传 (Undo & Resume)
-这是 Runtime 最核心的能力。引擎会在每次关键操作（如工具执行后）自动保存 **Checkpoint (`state.json`)**。
-- **无状态焦虑**: 哪怕进程崩溃或被强制中断，Agent 的记忆（Conversation History）、当前状态（Turn Index）都会被完整保留。
-- **热加载**: 使用 `resume_from="run_id"` 即可瞬间恢复到上一次的会话状态，继续执行。
+使用 `resume_from=state.run_id` 从最近的检查点继续对话。SDK 会保存已完成的轮次和工具结果。中断的工具可能已经产生了检查点未记录的副作用，重试前请先确认。检查点缺失或无效时，默认抛出 `FileNotFoundError`。设置 `strict_resume=False` 可以改为新建会话。
 
 ### 4. 🔌 MCP & 本地模型支持
 - **MCP Host**: 原生集成了 Model Context Protocol，可以直接挂载标准 MCP Server（如 Filesystem, Google Drive 等）。
@@ -36,7 +34,7 @@
 
 ### 安装
 
-配置 Python 3.10+ 环境并安装依赖：
+运行时支持 Python 3.9 及以上版本。使用 MCP 需要 Python 3.10 及以上版本。
 
 ```bash
 # 克隆仓库
@@ -91,7 +89,7 @@ python examples/runtime/repl_demo.py
         └── state.json           # 最终状态快照 (Checkpoint)
 ```
 
-### 运行交互式 Demo (REPL)
+## Python API 用法
 
 如果你想将 Runtime 集成到自己的应用中：
 
@@ -133,6 +131,15 @@ async def main():
 if __name__ == "__main__":
     asyncio.run(main())
 ```
+
+### 运行时配置
+
+- 并发调用时请使用每次 `run()` 返回的状态。`runtime.last_state` 仅代表最近一次结束的运行，包括失败的运行。可传入 `context`、`run_config` 和 SDK 的 `session`。显式传入的会话自行管理历史，请在多轮对话中复用它。
+- `await runtime.run_streamed(agent, message, on_event=handle_event)` 会逐个调用异步事件处理函数并返回最终状态。默认超时为 300 秒，设置 `timeout_seconds=None` 可取消超时。
+- 默认存储目录为 `.runtime/runs`。`enable_persistence=False` 禁用运行时持久化。`log_format` 支持 `jsonl`、`markdown` 和 `both`。可向 `AgentRuntime` 注入 `event_store` 和 `checkpoint_store`。
+- 默认对日志和检查点中的常见凭据脱敏，恢复后的历史也使用脱敏值。仍需保护这些文件。设置 `redact_secrets=False` 会保留原始值。SDK 追踪和外部会话有各自的配置。
+- 仅在设置 `load_project_context=True` 时加载本地 UTF-8 文件 `CLAUDE.md` 作为不可信参考资料。会跳过符号链接及超过 `max_project_context_bytes` 的文件，默认上限为 64 KiB。
+- 只在 `mcp_servers` 中配置可信命令。可用 `allowed_mcp_commands` 限制可执行文件，用 `allowed_mcp_env` 允许额外的环境变量。连接失败时默认记录错误并使用已连接的服务，设置 `strict_mcp=True` 可改为终止运行。
 
 ## 📝 未来计划与贡献 (Roadmap & Contribution)
 
